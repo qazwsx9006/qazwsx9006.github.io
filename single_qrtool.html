@@ -17,8 +17,10 @@
     header p{color:var(--dim);margin:6px 0 0}
     main{max-width:1180px;margin:auto;padding:0 24px 38px}
     .tabs{display:flex;gap:8px;margin:6px 0 14px}
-    button,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 13px;cursor:pointer}
+    button,select,input[type=number]{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 13px;cursor:pointer}
+    input[type=number]{width:88px}
     button:hover,select:hover{border-color:var(--blue)}
+    button:disabled,select:disabled{opacity:.45;cursor:not-allowed}
     button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
     .tab[aria-selected="true"]{color:var(--blue);border-color:var(--blue);background:#1c2a3c}
     .pane{display:none}.pane.active{display:block}
@@ -30,13 +32,18 @@
     .primary{background:#203b5d;border-color:#3d73b5;color:#d9eaff;font-weight:650}
     .danger{color:#ffc0c0}
     .qr-box{min-height:355px;display:grid;place-items:center;text-align:center;background:#0b0e13;border:1px dashed #3b4658;border-radius:12px;padding:18px}
-    #qrCanvas svg{display:block;width:min(100%,430px);height:auto;background:white;border-radius:5px}
+    #qrCanvas{width:min(100%,430px);aspect-ratio:1/1;display:grid;place-items:center}
+    #qrCanvas svg{display:block;width:100%;height:100%;aspect-ratio:1/1;background:white;border-radius:5px}
     .qr-placeholder{max-width:310px;color:var(--dim)}
     .qr-placeholder .symbol{font-size:64px;line-height:1.1;opacity:.45}
     .frame-info{display:flex;justify-content:space-between;gap:8px;color:var(--dim);font:12px ui-monospace,Consolas,monospace;margin-top:10px}
     .status{min-height:24px;margin-top:10px;color:var(--dim);font-size:13px}
     .status.ok{color:var(--green)}.status.err{color:var(--red)}
     .receive-layout{display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr);gap:18px;align-items:start}
+    [hidden]{display:none!important}
+    .receive-modes{display:flex;gap:8px;margin:0 0 14px}
+    .receive-mode-btn[aria-pressed="true"]{color:var(--blue);border-color:var(--blue);background:#1c2a3c}
+    .scanner-input{width:100%;min-width:0;background:#0c1016;border:1px solid var(--line);border-radius:9px;color:var(--text);padding:12px;font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
     .camera-box{background:#080a0e;border:1px solid var(--line);border-radius:12px;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center;position:relative}
     video{display:block;width:100%;height:100%;object-fit:cover}
     .camera-placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--dim);padding:20px;pointer-events:none}
@@ -68,6 +75,8 @@
           <div class="actions">
             <button class="primary" id="generateBtn" type="button">Generate QR</button>
             <button id="toggleCycleBtn" type="button" disabled>Pause</button>
+            <label class="help" for="charsPerFrame" style="margin:0">Characters / QR</label>
+            <input id="charsPerFrame" type="number" min="5" max="300" step="5" value="60" aria-label="Characters per QR frame" title="Text characters included in each QR frame">
             <label class="help" for="frameDelay" style="margin:0">Frame interval</label>
             <select id="frameDelay" aria-label="QR frame interval">
               <option value="700">700 ms</option><option value="1000" selected>1,000 ms</option>
@@ -83,6 +92,9 @@
             <div id="qrCanvas"><div class="qr-placeholder"><div class="symbol">▦</div>Enter text and generate a QR code.</div></div>
           </div>
           <div class="frame-info"><span id="frameCounter">No transfer</span><span id="checksumLabel"></span></div>
+          <div class="actions" style="justify-content:center">
+            <button id="nextFrameBtn" type="button" disabled>Next</button>
+          </div>
         </div>
       </div>
     </section>
@@ -90,18 +102,32 @@
     <section class="pane" id="receivePane">
       <div class="receive-layout">
         <div class="card">
-          <h2>Receive from camera</h2>
-          <p class="help">Allow camera access, then point it at the sending screen. Frames can arrive out of order; duplicates are ignored.</p>
-          <div class="camera-box">
-            <video id="camera" autoplay muted playsinline></video>
-            <div class="camera-placeholder" id="cameraPlaceholder">Camera is stopped.<br>Choose Start camera to begin scanning.</div>
+          <h2>Receive QR frames</h2>
+          <p class="help">Choose a camera or a USB scanner. Frames can arrive out of order; duplicates are ignored.</p>
+          <div class="receive-modes" role="group" aria-label="Receive method">
+            <button type="button" class="receive-mode-btn" data-receive-mode="camera" aria-pressed="true">Camera</button>
+            <button type="button" class="receive-mode-btn" data-receive-mode="scanner" aria-pressed="false">Scanner</button>
           </div>
-          <div class="actions">
-            <select id="cameraSelect" aria-label="Select camera"><option value="">Default camera</option></select>
-            <button class="primary" id="startCameraBtn" type="button">Start camera</button>
-            <button id="stopCameraBtn" type="button" disabled>Stop</button>
-            <button class="danger" id="clearReceiveBtn" type="button">Clear transfer</button>
+          <div id="cameraReceivePanel">
+            <div class="camera-box">
+              <video id="camera" autoplay muted playsinline></video>
+              <div class="camera-placeholder" id="cameraPlaceholder">Camera is stopped.<br>Choose Start camera to begin scanning.</div>
+            </div>
+            <div class="actions">
+              <select id="cameraSelect" aria-label="Select camera"><option value="">Default camera</option></select>
+              <button class="primary" id="startCameraBtn" type="button">Start camera</button>
+              <button id="stopCameraBtn" type="button" disabled>Stop</button>
+            </div>
           </div>
+          <div id="scannerReceivePanel" hidden>
+            <p class="help">Use a USB QR scanner in USB HID / keyboard-wedge mode and set it to send Enter after each scan. Click the field, then scan each QR frame. The field will refocus after every frame.</p>
+            <form id="scannerForm" class="actions" style="margin-top:0">
+              <input class="scanner-input" id="scannerInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Click here, then scan a QR frame…" aria-label="Scanned QR frame">
+              <button class="primary" type="submit">Submit frame</button>
+            </form>
+            <p class="help" style="margin:10px 0 0">If your scanner does not send Enter, click Submit frame after each scan. Check its keyboard layout if scanned characters look incorrect.</p>
+          </div>
+          <div class="actions"><button class="danger" id="clearReceiveBtn" type="button">Clear transfer</button></div>
           <div class="receive-stats"><span id="receiveProgressText">0 / 0 frames</span><progress id="receiveProgress" value="0" max="1"></progress></div>
           <div class="status" id="receiveStatus" role="status" aria-live="polite">Ready to scan.</div>
         </div>
@@ -12556,7 +12582,6 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     (() => {
       'use strict';
       const $ = id => document.getElementById(id);
-      const CHUNK_BYTES = 320;
       const encoder = new TextEncoder();
       const crcTable = (() => {
         const table = new Uint32Array(256);
@@ -12619,13 +12644,19 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       function stopCycle() {
         if (cycleTimer) clearInterval(cycleTimer);
         cycleTimer = 0;
-        $('toggleCycleBtn').textContent = 'Resume';
+        syncCycleButtons();
+      }
+      function syncCycleButtons() {
+        const hasSequence = frames.length > 1;
+        $('toggleCycleBtn').disabled = !hasSequence;
+        $('toggleCycleBtn').textContent = hasSequence && !cycleTimer ? 'Resume' : 'Pause';
+        $('nextFrameBtn').disabled = !hasSequence || Boolean(cycleTimer);
       }
       function startCycle() {
         if (frames.length < 2) return;
         if (cycleTimer) clearInterval(cycleTimer);
         cycleTimer = setInterval(() => showFrame(frameIndex + 1), Number($('frameDelay').value));
-        $('toggleCycleBtn').textContent = 'Pause';
+        syncCycleButtons();
       }
       function generateTransfer() {
         stopCycle();
@@ -12635,18 +12666,28 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           return;
         }
         const bytes = encoder.encode(text), checksum = crc32(bytes), id = randomId();
+        const rawLimit = Number($('charsPerFrame').value);
+        const charsPerFrame = Math.max(5, Math.min(300, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 60));
+        $('charsPerFrame').value = charsPerFrame;
+        const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
+          ? new Intl.Segmenter(undefined, {granularity:'grapheme'}) : null;
+        const characters = segmenter ? [...segmenter.segment(text)].map(entry => entry.segment) : Array.from(text);
         const chunks = [];
-        for (let i = 0; i < bytes.length; i += CHUNK_BYTES) chunks.push(bytes.slice(i, i + CHUNK_BYTES));
+        for (let i = 0; i < characters.length; i += charsPerFrame) {
+          chunks.push(encoder.encode(characters.slice(i, i + charsPerFrame).join('')));
+        }
         frames = chunks.map((chunk, index) => `QTS1|${id}|${index + 1}|${chunks.length}|${checksum}|${base64url(chunk)}`);
         $('checksumLabel').textContent = `CRC32 ${checksum}`;
-        $('toggleCycleBtn').disabled = frames.length < 2;
-        $('toggleCycleBtn').textContent = 'Pause';
+        syncCycleButtons();
         showFrame(0);
-        setStatus($('sendStatus'), `Ready: ${bytes.length.toLocaleString()} UTF-8 bytes in ${frames.length} QR frame${frames.length === 1 ? '' : 's'}.`, 'ok');
+        setStatus($('sendStatus'), `Ready: ${characters.length.toLocaleString()} characters · ${bytes.length.toLocaleString()} UTF-8 bytes · ${frames.length} QR frame${frames.length === 1 ? '' : 's'} at ${charsPerFrame} characters per frame.`, 'ok');
         if (frames.length > 1) startCycle();
       }
       $('generateBtn').addEventListener('click', generateTransfer);
       $('toggleCycleBtn').addEventListener('click', () => cycleTimer ? stopCycle() : startCycle());
+      $('nextFrameBtn').addEventListener('click', () => {
+        if (!cycleTimer && frames.length > 1) showFrame(frameIndex + 1);
+      });
       $('frameDelay').addEventListener('change', () => { if (cycleTimer) startCycle(); });
 
       function updateReceiveProgress() {
@@ -12665,9 +12706,12 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         updateReceiveProgress();
         setStatus($('receiveStatus'), 'Ready to scan.', '');
       }
-      function acceptFrame(data) {
+      function acceptFrame(data, source = 'camera') {
         const match = /^QTS1\|([A-Fa-f0-9]{12})\|(\d{1,6})\|(\d{1,6})\|([A-Fa-f0-9]{8})\|([A-Za-z0-9_-]+)$/.exec(data);
-        if (!match) return;
+        if (!match) {
+          if (source === 'scanner') setStatus($('receiveStatus'), 'QR payload not recognized. Scan a QR generated by this tool.', 'err');
+          return;
+        }
         const id = match[1].toUpperCase(), index = Number(match[2]), total = Number(match[3]), checksum = match[4].toUpperCase(), payload = match[5];
         if (!total || total > 100000 || index < 1 || index > total) {
           setStatus($('receiveStatus'), 'Invalid frame sequence; this QR was ignored.', 'err');
@@ -12726,6 +12770,31 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         }
       }
       $('clearReceiveBtn').addEventListener('click', resetReceive);
+      function setReceiveMode(mode) {
+        const scanner = mode === 'scanner';
+        document.querySelectorAll('.receive-mode-btn').forEach(button => {
+          const selected = button.dataset.receiveMode === mode;
+          button.setAttribute('aria-pressed', String(selected));
+        });
+        $('cameraReceivePanel').hidden = scanner;
+        $('scannerReceivePanel').hidden = !scanner;
+        if (scanner) {
+          stopCamera(false);
+          setTimeout(() => $('scannerInput').focus(), 0);
+        } else {
+          $('scannerInput').blur();
+        }
+      }
+      document.querySelectorAll('.receive-mode-btn').forEach(button => button.addEventListener('click', () => setReceiveMode(button.dataset.receiveMode)));
+      $('scannerForm').addEventListener('submit', event => {
+        event.preventDefault();
+        const input = $('scannerInput');
+        const value = input.value.trim();
+        if (!value) { input.focus(); return; }
+        acceptFrame(value, 'scanner');
+        input.value = '';
+        input.focus();
+      });
       $('copyReceivedBtn').addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText($('receivedText').value);
