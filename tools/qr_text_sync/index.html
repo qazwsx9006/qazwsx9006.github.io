@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offline QR Text Sync</title>
+  <style>
+    :root{
+      color-scheme:dark;--bg:#0f1218;--panel:#171c25;--panel2:#1d2430;--line:#303a4a;
+      --text:#e5eaf2;--dim:#9ba7b8;--blue:#67a5ff;--green:#43c99b;--red:#ff7474;
+      font:15px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif
+    }
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#1d2a40,var(--bg) 58%);color:var(--text)}
+    header{max-width:1180px;margin:auto;padding:28px 24px 18px}
+    h1{font-size:clamp(24px,4vw,34px);margin:0;letter-spacing:-.02em}
+    header p{color:var(--dim);margin:6px 0 0}
+    main{max-width:1180px;margin:auto;padding:0 24px 38px}
+    .tabs{display:flex;gap:8px;margin:6px 0 14px}
+    button,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 13px;cursor:pointer}
+    button:hover,select:hover{border-color:var(--blue)}
+    button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+    .tab[aria-selected="true"]{color:var(--blue);border-color:var(--blue);background:#1c2a3c}
+    .pane{display:none}.pane.active{display:block}
+    .card{background:linear-gradient(145deg,#1a202a,#151a22);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 12px 34px #0003}
+    .layout{display:grid;grid-template-columns:minmax(300px,1fr) minmax(280px,.9fr);gap:18px;align-items:start}
+    h2{font-size:18px;margin:0 0 4px} .help{color:var(--dim);font-size:13px;margin:0 0 13px}
+    textarea{display:block;width:100%;min-height:300px;resize:vertical;background:#0c1016;border:1px solid var(--line);border-radius:9px;color:var(--text);padding:12px;font:14px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}
+    .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+    .primary{background:#203b5d;border-color:#3d73b5;color:#d9eaff;font-weight:650}
+    .danger{color:#ffc0c0}
+    .qr-box{min-height:355px;display:grid;place-items:center;text-align:center;background:#0b0e13;border:1px dashed #3b4658;border-radius:12px;padding:18px}
+    #qrCanvas svg{display:block;width:min(100%,430px);height:auto;background:white;border-radius:5px}
+    .qr-placeholder{max-width:310px;color:var(--dim)}
+    .qr-placeholder .symbol{font-size:64px;line-height:1.1;opacity:.45}
+    .frame-info{display:flex;justify-content:space-between;gap:8px;color:var(--dim);font:12px ui-monospace,Consolas,monospace;margin-top:10px}
+    .status{min-height:24px;margin-top:10px;color:var(--dim);font-size:13px}
+    .status.ok{color:var(--green)}.status.err{color:var(--red)}
+    .receive-layout{display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr);gap:18px;align-items:start}
+    .camera-box{background:#080a0e;border:1px solid var(--line);border-radius:12px;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center;position:relative}
+    video{display:block;width:100%;height:100%;object-fit:cover}
+    .camera-placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--dim);padding:20px;pointer-events:none}
+    .camera-placeholder.hidden{display:none}
+    .receive-stats{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:13px;margin-top:12px}
+    progress{flex:1;width:100%;height:10px;accent-color:var(--green)}
+    #receivedText{min-height:225px}
+    .privacy{margin-top:14px;color:var(--dim);font-size:12px;text-align:center}
+    @media(max-width:780px){header{padding:22px 15px 14px}main{padding:0 12px 28px}.layout,.receive-layout{grid-template-columns:1fr}.qr-box{min-height:300px}textarea{min-height:220px}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Offline QR Text Sync</h1>
+    <p>Transfer plain text between two computers with a screen and a camera — no network required.</p>
+  </header>
+  <main>
+    <nav class="tabs" aria-label="Transfer mode">
+      <button type="button" class="tab" data-pane="sendPane" aria-selected="true">Send</button>
+      <button type="button" class="tab" data-pane="receivePane" aria-selected="false">Receive</button>
+    </nav>
+
+    <section class="pane active" id="sendPane">
+      <div class="layout">
+        <div class="card">
+          <h2>Send text</h2>
+          <p class="help">Short text uses one QR code. Longer text is split into numbered frames and looped until you stop it.</p>
+          <textarea id="sendText" placeholder="Paste or type text here…" spellcheck="false"></textarea>
+          <div class="actions">
+            <button class="primary" id="generateBtn" type="button">Generate QR</button>
+            <button id="toggleCycleBtn" type="button" disabled>Pause</button>
+            <label class="help" for="frameDelay" style="margin:0">Frame interval</label>
+            <select id="frameDelay" aria-label="QR frame interval">
+              <option value="700">700 ms</option><option value="1000" selected>1,000 ms</option>
+              <option value="1400">1,400 ms</option><option value="2000">2,000 ms</option>
+            </select>
+          </div>
+          <div class="status" id="sendStatus" role="status" aria-live="polite"></div>
+        </div>
+        <div class="card">
+          <h2>QR display</h2>
+          <p class="help">Keep this screen visible to the receiving camera. Every frame repeats until all parts are collected.</p>
+          <div class="qr-box">
+            <div id="qrCanvas"><div class="qr-placeholder"><div class="symbol">▦</div>Enter text and generate a QR code.</div></div>
+          </div>
+          <div class="frame-info"><span id="frameCounter">No transfer</span><span id="checksumLabel"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pane" id="receivePane">
+      <div class="receive-layout">
+        <div class="card">
+          <h2>Receive from camera</h2>
+          <p class="help">Allow camera access, then point it at the sending screen. Frames can arrive out of order; duplicates are ignored.</p>
+          <div class="camera-box">
+            <video id="camera" autoplay muted playsinline></video>
+            <div class="camera-placeholder" id="cameraPlaceholder">Camera is stopped.<br>Choose Start camera to begin scanning.</div>
+          </div>
+          <div class="actions">
+            <select id="cameraSelect" aria-label="Select camera"><option value="">Default camera</option></select>
+            <button class="primary" id="startCameraBtn" type="button">Start camera</button>
+            <button id="stopCameraBtn" type="button" disabled>Stop</button>
+            <button class="danger" id="clearReceiveBtn" type="button">Clear transfer</button>
+          </div>
+          <div class="receive-stats"><span id="receiveProgressText">0 / 0 frames</span><progress id="receiveProgress" value="0" max="1"></progress></div>
+          <div class="status" id="receiveStatus" role="status" aria-live="polite">Ready to scan.</div>
+        </div>
+        <div class="card">
+          <h2>Recovered text</h2>
+          <p class="help">Text appears here only after every frame arrives and the full-message checksum matches.</p>
+          <textarea id="receivedText" placeholder="Waiting for a complete, verified transfer…" readonly spellcheck="false"></textarea>
+          <div class="actions">
+            <button class="primary" id="copyReceivedBtn" type="button" disabled>Copy text</button>
+            <span class="help" id="verifiedLabel" style="margin:0"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+    <p class="privacy">All QR generation, scanning, and text reconstruction happen locally in this browser. No data is uploaded.</p>
+  </main>
+
+  <script src="vendor/qrcode.js"></script>
+  <script src="vendor/qrcode_UTF8.js"></script>
+  <script src="vendor/jsQR.js"></script>
+  <script>
+    (() => {
+      'use strict';
+      const $ = id => document.getElementById(id);
+      const CHUNK_BYTES = 320;
+      const encoder = new TextEncoder();
+      const crcTable = (() => {
+        const table = new Uint32Array(256);
+        for (let n = 0; n < 256; n++) {
+          let c = n;
+          for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+          table[n] = c >>> 0;
+        }
+        return table;
+      })();
+      const crc32 = bytes => {
+        let c = 0xFFFFFFFF;
+        for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+        return ((c ^ 0xFFFFFFFF) >>> 0).toString(16).padStart(8, '0').toUpperCase();
+      };
+      const base64url = bytes => {
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+      };
+      const fromBase64url = value => {
+        const normalized = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
+        const binary = atob(normalized), bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes;
+      };
+      const randomId = () => {
+        const data = new Uint8Array(6);
+        if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(data);
+        else for (let i = 0; i < data.length; i++) data[i] = Math.random() * 256;
+        return [...data].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+      };
+      let frames = [], frameIndex = 0, cycleTimer = 0, cameraStream = null, scanTimer = 0;
+      let activeTransfer = null, completedTransfer = false;
+
+      document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(item => item.setAttribute('aria-selected', String(item === tab)));
+        document.querySelectorAll('.pane').forEach(pane => pane.classList.toggle('active', pane.id === tab.dataset.pane));
+        if (tab.dataset.pane === 'sendPane') stopCamera();
+      }));
+
+      function setStatus(element, text, type) {
+        element.textContent = text;
+        element.className = 'status' + (type ? ' ' + type : '');
+      }
+      function showFrame(index) {
+        if (!frames.length) return;
+        frameIndex = (index + frames.length) % frames.length;
+        try {
+          const qr = qrcode(0, 'M');
+          qr.addData(frames[frameIndex], 'Byte');
+          qr.make();
+          $('qrCanvas').innerHTML = qr.createSvgTag(6, 4);
+          $('frameCounter').textContent = `Frame ${frameIndex + 1} / ${frames.length}`;
+        } catch (error) {
+          stopCycle();
+          setStatus($('sendStatus'), 'Could not generate this QR frame. Shorten the input and try again.', 'err');
+        }
+      }
+      function stopCycle() {
+        if (cycleTimer) clearInterval(cycleTimer);
+        cycleTimer = 0;
+        $('toggleCycleBtn').textContent = 'Resume';
+      }
+      function startCycle() {
+        if (frames.length < 2) return;
+        if (cycleTimer) clearInterval(cycleTimer);
+        cycleTimer = setInterval(() => showFrame(frameIndex + 1), Number($('frameDelay').value));
+        $('toggleCycleBtn').textContent = 'Pause';
+      }
+      function generateTransfer() {
+        stopCycle();
+        const text = $('sendText').value;
+        if (!text.length) {
+          setStatus($('sendStatus'), 'Enter some text first.', 'err');
+          return;
+        }
+        const bytes = encoder.encode(text), checksum = crc32(bytes), id = randomId();
+        const chunks = [];
+        for (let i = 0; i < bytes.length; i += CHUNK_BYTES) chunks.push(bytes.slice(i, i + CHUNK_BYTES));
+        frames = chunks.map((chunk, index) => `QTS1|${id}|${index + 1}|${chunks.length}|${checksum}|${base64url(chunk)}`);
+        $('checksumLabel').textContent = `CRC32 ${checksum}`;
+        $('toggleCycleBtn').disabled = frames.length < 2;
+        $('toggleCycleBtn').textContent = 'Pause';
+        showFrame(0);
+        setStatus($('sendStatus'), `Ready: ${bytes.length.toLocaleString()} UTF-8 bytes in ${frames.length} QR frame${frames.length === 1 ? '' : 's'}.`, 'ok');
+        if (frames.length > 1) startCycle();
+      }
+      $('generateBtn').addEventListener('click', generateTransfer);
+      $('toggleCycleBtn').addEventListener('click', () => cycleTimer ? stopCycle() : startCycle());
+      $('frameDelay').addEventListener('change', () => { if (cycleTimer) startCycle(); });
+
+      function updateReceiveProgress() {
+        const received = activeTransfer ? activeTransfer.parts.size : 0;
+        const total = activeTransfer ? activeTransfer.total : 0;
+        $('receiveProgressText').textContent = `${received} / ${total} frames`;
+        $('receiveProgress').max = total || 1;
+        $('receiveProgress').value = received;
+      }
+      function resetReceive() {
+        activeTransfer = null;
+        completedTransfer = false;
+        $('receivedText').value = '';
+        $('copyReceivedBtn').disabled = true;
+        $('verifiedLabel').textContent = '';
+        updateReceiveProgress();
+        setStatus($('receiveStatus'), 'Ready to scan.', '');
+      }
+      function acceptFrame(data) {
+        const match = /^QTS1\|([A-Fa-f0-9]{12})\|(\d{1,6})\|(\d{1,6})\|([A-Fa-f0-9]{8})\|([A-Za-z0-9_-]+)$/.exec(data);
+        if (!match) return;
+        const id = match[1].toUpperCase(), index = Number(match[2]), total = Number(match[3]), checksum = match[4].toUpperCase(), payload = match[5];
+        if (!total || total > 100000 || index < 1 || index > total) {
+          setStatus($('receiveStatus'), 'Invalid frame sequence; this QR was ignored.', 'err');
+          return;
+        }
+        if (activeTransfer && activeTransfer.id !== id && !completedTransfer) {
+          setStatus($('receiveStatus'), 'Another transfer is already in progress. Clear it before receiving a different transfer.', 'err');
+          return;
+        }
+        if (completedTransfer && activeTransfer && activeTransfer.id === id) return;
+        if (!activeTransfer || activeTransfer.id !== id) {
+          activeTransfer = {id, total, checksum, parts:new Map()};
+          completedTransfer = false;
+          $('receivedText').value = '';
+          $('copyReceivedBtn').disabled = true;
+          $('verifiedLabel').textContent = '';
+        }
+        if (activeTransfer.total !== total || activeTransfer.checksum !== checksum) {
+          setStatus($('receiveStatus'), 'Frame header mismatch. Clear the transfer and scan again.', 'err');
+          return;
+        }
+        const oldPart = activeTransfer.parts.get(index);
+        if (oldPart && oldPart !== payload) {
+          setStatus($('receiveStatus'), `Conflicting data for frame ${index}; transfer is not complete.`, 'err');
+          return;
+        }
+        if (!oldPart) activeTransfer.parts.set(index, payload);
+        updateReceiveProgress();
+        if (activeTransfer.parts.size !== total) {
+          setStatus($('receiveStatus'), `Receiving transfer ${id} · ${activeTransfer.parts.size} of ${total} frames collected.`, '');
+          return;
+        }
+        try {
+          const blocks = [];
+          let length = 0;
+          for (let part = 1; part <= total; part++) {
+            const decoded = fromBase64url(activeTransfer.parts.get(part));
+            blocks.push(decoded); length += decoded.length;
+          }
+          const bytes = new Uint8Array(length);
+          let offset = 0;
+          blocks.forEach(block => { bytes.set(block, offset); offset += block.length; });
+          const actualChecksum = crc32(bytes);
+          if (actualChecksum !== checksum) {
+            setStatus($('receiveStatus'), `Checksum mismatch (expected ${checksum}, got ${actualChecksum}). Scan the full loop again.`, 'err');
+            return;
+          }
+          const text = new TextDecoder('utf-8', {fatal:true}).decode(bytes);
+          $('receivedText').value = text;
+          $('copyReceivedBtn').disabled = false;
+          $('verifiedLabel').textContent = `CRC32 verified · ${length.toLocaleString()} bytes`;
+          completedTransfer = true;
+          setStatus($('receiveStatus'), `Transfer ${id} complete. All ${total} frames received and checksum verified.`, 'ok');
+        } catch (error) {
+          setStatus($('receiveStatus'), 'Could not reconstruct the text. Clear and scan the transfer again.', 'err');
+        }
+      }
+      $('clearReceiveBtn').addEventListener('click', resetReceive);
+      $('copyReceivedBtn').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText($('receivedText').value);
+          setStatus($('receiveStatus'), 'Verified text copied to clipboard.', 'ok');
+        } catch {
+          $('receivedText').focus(); $('receivedText').select();
+          setStatus($('receiveStatus'), 'Text selected. Use your keyboard shortcut to copy it.', '');
+        }
+      });
+
+      async function refreshCameras(preferred) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        try {
+          const cameras = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'videoinput');
+          const select = $('cameraSelect'), old = preferred || select.value;
+          select.innerHTML = '<option value="">Default camera</option>';
+          cameras.forEach((camera, index) => {
+            const option = document.createElement('option');
+            option.value = camera.deviceId; option.textContent = camera.label || `Camera ${index + 1}`;
+            select.appendChild(option);
+          });
+          if (old && cameras.some(camera => camera.deviceId === old)) select.value = old;
+        } catch {}
+      }
+      async function startCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          setStatus($('receiveStatus'), 'Camera access is unavailable in this browser or page context. Open this local file directly in a current browser and allow camera access.', 'err');
+          return;
+        }
+        stopCamera();
+        setStatus($('receiveStatus'), 'Waiting for camera permission…', '');
+        try {
+          const deviceId = $('cameraSelect').value;
+          const video = deviceId ? {deviceId:{exact:deviceId}} : {facingMode:{ideal:'environment'}};
+          cameraStream = await navigator.mediaDevices.getUserMedia({video, audio:false});
+          $('camera').srcObject = cameraStream;
+          await $('camera').play();
+          $('cameraPlaceholder').classList.add('hidden');
+          $('startCameraBtn').disabled = true;
+          $('stopCameraBtn').disabled = false;
+          await refreshCameras(deviceId);
+          setStatus($('receiveStatus'), 'Camera is on. Point it at the QR display.', 'ok');
+          scanFrame();
+        } catch (error) {
+          const message = error && error.name === 'NotAllowedError' ? 'Camera permission was denied.'
+            : error && error.name === 'NotFoundError' ? 'No camera was found.' : 'Could not start the camera.';
+          setStatus($('receiveStatus'), `${message} Check browser permissions and try again.`, 'err');
+          stopCamera(false);
+        }
+      }
+      function stopCamera(showMessage = true) {
+        if (scanTimer) clearTimeout(scanTimer);
+        scanTimer = 0;
+        if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+        cameraStream = null;
+        if ($('camera')) $('camera').srcObject = null;
+        if ($('cameraPlaceholder')) $('cameraPlaceholder').classList.remove('hidden');
+        if ($('startCameraBtn')) $('startCameraBtn').disabled = false;
+        if ($('stopCameraBtn')) $('stopCameraBtn').disabled = true;
+        if (showMessage && $('receiveStatus')) setStatus($('receiveStatus'), 'Camera stopped.', '');
+      }
+      function scanFrame() {
+        if (!cameraStream) return;
+        const video = $('camera');
+        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth && video.videoHeight) {
+          const scale = Math.min(1, 960 / video.videoWidth);
+          const width = Math.max(1, Math.round(video.videoWidth * scale));
+          const height = Math.max(1, Math.round(video.videoHeight * scale));
+          const canvas = $('scanCanvas');
+          canvas.width = width; canvas.height = height;
+          const ctx = canvas.getContext('2d', {willReadFrequently:true});
+          ctx.drawImage(video, 0, 0, width, height);
+          try {
+            const image = ctx.getImageData(0, 0, width, height);
+            const code = jsQR(image.data, width, height, {inversionAttempts:'attemptBoth'});
+            if (code) acceptFrame(code.data);
+          } catch {}
+        }
+        scanTimer = setTimeout(scanFrame, 180);
+      }
+      $('startCameraBtn').addEventListener('click', startCamera);
+      $('stopCameraBtn').addEventListener('click', () => stopCamera());
+      $('cameraSelect').addEventListener('change', () => { if (cameraStream) startCamera(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); });
+      addEventListener('pagehide', () => stopCamera(false));
+      refreshCameras();
+      const scanCanvas = document.createElement('canvas');
+      scanCanvas.id = 'scanCanvas';
+      scanCanvas.hidden = true;
+      document.body.appendChild(scanCanvas);
+    })();
+  </script>
+</body>
+</html>
